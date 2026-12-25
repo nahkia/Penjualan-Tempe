@@ -232,10 +232,10 @@ async function kelola() {
   const nt = id => esc(titik.find(t => t.id === id)?.nama);
   const ot = '<option value="">Pilih titik</option>' + titik.map(t => `<option value="${t.id}">${esc(t.nama)}</option>`).join('');
   $('#kelola').innerHTML = `<section><h2>Titik Usaha</h2><div class="g"><label>Nama titik baru<input id="tn"></label><button class="p" onclick="kirim('simpan_titik',{p_id:null,p_nama:$('#tn').value})">Tambah titik</button></div>
-  <div class="x"><table>${titik.map((t,i) => `<tr><td>${esc(t.nama)}<td><button onclick="ubahTitik(${i})">Ubah nama</button>`).join('')}</table></div></section>
+  <div class="x"><table>${titik.map((t,i) => `<tr><td>${esc(t.nama)}<td><button onclick="ubahTitik(${i})">Ubah nama</button> <button class="w" onclick="hapus('titik',titik[${i}])">Hapus</button>`).join('')}</table></div></section>
   <section><h2>Produk dan harga</h2><div class="g"><label>Nama produk<input id="pn"></label><label>Harga (Rp)<input id="ph" type="number" min="1"></label>
   <button class="p" onclick="kirim('simpan_produk',{p_id:null,p_nama:$('#pn').value,p_harga:+$('#ph').value,p_aktif:true})">Tambah produk</button></div>
-  <div class="x"><table>${produk.map((p,i) => `<tr><td>${esc(p.nama)}<td>${rp(p.harga)}<td>${p.aktif ? 'Aktif' : 'Nonaktif'}<td><button onclick="ubahProduk(${i})">Ubah</button> <button onclick="saklarProduk(${i})">${p.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>`).join('')}</table></div></section>
+  <div class="x"><table>${produk.map((p,i) => `<tr><td>${esc(p.nama)}<td>${rp(p.harga)}<td>${p.aktif ? 'Aktif' : 'Nonaktif'}<td><button onclick="ubahProduk(${i})">Ubah</button> <button onclick="saklarProduk(${i})">${p.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button> <button class="w" onclick="hapus('produk',produk[${i}])">Hapus</button>`).join('')}</table></div></section>
   <section><h2>Akun</h2><div class="g"><label>Nama lengkap<input id="an"></label><label>Username<input id="au" autocomplete="off"></label>
   <label>Kata sandi<input id="as" type="password" autocomplete="new-password"></label>
   <label>Peran<select id="ap"><option value="sales">Sales</option><option value="monev">Monev</option><option value="admin">Admin</option></select></label>
@@ -246,7 +246,10 @@ async function kelola() {
   <td>${a.aktif ? 'Aktif' : 'Nonaktif'}<td><select id="t${i}" style="width:auto">${ot}</select>
   <button onclick="ubahAkun(${i},${a.aktif})">${a.peran === 'monev' ? 'Tambah titik' : 'Pindah titik'}</button>
   <button onclick="ubahAkun(${i},${!a.aktif})">${a.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>
-  <button onclick="sandiBaru(${i})">Ganti sandi</button>`).join('')}</table></div></section>`;
+  <button onclick="sandiBaru(${i})">Ganti sandi</button> <button class="w" onclick="hapus('akun',akun[${i}])">Hapus</button>`).join('')}</table></div></section>`;
+}
+function hapus(jenis, x) {
+  if (confirm(`Hapus ${x.nama}? Tindakan ini tidak bisa dibatalkan.`)) kirim('hapus_data', {p_jenis:jenis, p_id:String(x.id)});
 }
 async function kirim(fn, data) { await q(db.rpc(fn, data)); await kelola(); alert('Tersimpan'); }
 function ubahTitik(i) { const n = prompt('Nama titik', titik[i].nama); if (n) kirim('simpan_titik', {p_id:titik[i].id, p_nama:n}); }
