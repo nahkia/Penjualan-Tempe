@@ -28,6 +28,17 @@ nav{display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--line)}
 button{transition:background-color .15s,border-color .15s,transform .1s}button:active{transform:scale(.97)}input,select{transition:border-color .15s}tr:hover td{background:var(--soft)}
 #toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,200%);visibility:hidden;background:#0f4f3a;color:#fff;padding:12px 20px;border-radius:10px;border-left:5px solid var(--soy);max-width:90vw;z-index:9;transition:.25s}#toast.on{transform:translate(-50%,0);visibility:visible}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+tr[hidden]{display:none!important}
+@media(max-width:640px){
+header{padding:10px 14px;font-size:.95rem}main{padding:10px}section{padding:14px;border-radius:12px}
+nav{position:sticky;top:0;background:var(--bg);z-index:5}nav button{flex:1;padding:12px 4px}
+input,select,button{min-height:44px}.g{grid-template-columns:1fr 1fr}.g>label:first-child,.g>button{grid-column:1/-1}
+.x{overflow:visible}table,tbody,tr,td{display:block;width:100%}tr:has(th){display:none}
+tr{border:1px solid var(--line);border-radius:10px;margin-bottom:10px;padding:4px 12px}
+td{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;white-space:normal;text-align:right;padding:7px 0}
+td::before{content:attr(data-l);margin-right:auto;color:var(--mut);font-size:.82rem;text-align:left}tr td:last-child{border-bottom:0}tr:hover td{background:none}
+dt:last-of-type,dd:last-of-type{font-size:1.1rem}#toast{width:92vw}
+}
 </style>
 </head>
 <body>
@@ -149,7 +160,27 @@ async function simpanMonev() {
   await muat(F.tanggal); await daftar();
 }
 async function koreksi(i) { tab('input'); await muat(rows[i].tanggal, rows[i].sales_id); $('#form').scrollIntoView(); }
+let saring = ['', ''], dibuka;
+const tanda = x => x.map(r => [r.id, r.status, r.uang, r.penjualan, r.diajukan, r.disetujui, r.ditolak].join(':')).sort().join('|');
+setInterval(async () => {
+  if (!me || document.hidden || !$('#list')) return;
+  let s = db.from('ringkas').select('*').order('tanggal', {ascending:false}).limit(500);
+  if (saring[0]) s = s.gte('tanggal', saring[0]);
+  if (saring[1]) s = s.lte('tanggal', saring[1]);
+  const {data, error} = await s;
+  if (error || tanda(data) === tanda(rows)) return;
+  const lama = Object.fromEntries(rows.map(r => [r.id, r.status]));
+  const ubah = data.filter(r => lama[r.id] !== r.status);
+  const kata = $('#list input[placeholder]')?.value || '';
+  await daftar(...saring);
+  $('#list input[placeholder]').value = kata; cari(kata);
+  const i = rows.findIndex(r => r.id === dibuka);
+  if ($('#detail').innerHTML && i >= 0) await buka(i, true);
+  if (me.peran === 'sales' && F && ubah.some(r => r.tanggal === F.tanggal)) await muat(F.tanggal);
+  if (ubah.length) alert(ubah.map(r => `Laporan ${r.sales} ${r.tanggal}: ${r.status}`).slice(0, 3).join(', '));
+}, 10000);
 async function daftar(dari = '', sampai = '') {
+  saring = [dari, sampai];
   let s = db.from('ringkas').select('*').order('tanggal', {ascending:false}).limit(500);
   if (dari) s = s.gte('tanggal', dari);
   if (sampai) s = s.lte('tanggal', sampai);
@@ -162,8 +193,8 @@ async function daftar(dari = '', sampai = '') {
   <input placeholder="Cari sales, titik, atau status" oninput="cari(this.value)"><div class="x"><table><tr><th>Tanggal<th>Titik Usaha<th>Sales<th>Penjualan<th>Diterima<th>Setoran<th>Status<th></tr>
   ${rows.map((r,i) => `<tr><td>${r.tanggal}<td>${esc(r.titik)}<td>${esc(r.sales)}<td>${rp(r.penjualan)}<td class="${r.penjualan != r.uang ? 'w' : ''}">${rp(r.uang)}<td>${rp(r.setoran_final)}<td><span class="b ${r.status}">${r.status}</span><td><button onclick="buka(${i})">Rincian</button>`).join('') || '<tr><td colspan="8">Belum ada laporan'}</table></div></section>`;
 }
-async function buka(i) {
-  const r = rows[i];
+async function buka(i, diam) {
+  const r = rows[i]; dibuka = r.id;
   const [d, b, h] = await Promise.all(['rincian','pengeluaran','riwayat'].map(t => q(db.from(t).select('*').eq('laporan_id', r.id).order('id'))));
   const periksaBisa = me.peran === 'monev' && r.status === 'submitted';
   $('#detail').innerHTML = `<section><h2>${esc(r.sales)}, ${r.tanggal}</h2><div class="x"><table><tr><th>Pelanggan<th>Produk<th>Ambil<th>Jual<th>Retur<th>Sisa<th>Nilai</tr>
@@ -173,7 +204,7 @@ async function buka(i) {
   ${periksaBisa ? `<button onclick="putus(${x.id},true,${i})">Setujui</button> <button onclick="putus(${x.id},false,${i})">Tolak</button>` : ''}</p>`).join('')}
   ${periksaBisa ? `<p><button class="p" onclick="aksi(${i},'verified')">Verifikasi</button> <button onclick="aksi(${i},'revisi')">Kembalikan</button> <button onclick="aksi(${i},'rejected')">Tolak laporan</button></p>` : ''}
   ${me.peran === 'monev' ? `<p><button onclick="koreksi(${i})">Koreksi data</button></p>` : ''}<h2>Riwayat pemeriksaan</h2>${h.map(x => `<div>${new Date(x.waktu).toLocaleString('id-ID')}: ${esc(x.aksi)} ${esc(x.catatan)}</div>`).join('')}</section>`;
-  $('#detail').scrollIntoView();
+  if (!diam) $('#detail').scrollIntoView();
 }
 async function putus(id, ok, i) {
   const alasan = ok ? '' : prompt('Alasan penolakan');
@@ -227,6 +258,11 @@ function saklarProduk(i) { const p = produk[i]; kirim('simpan_produk', {p_id:p.i
 function ubahAkun(i, aktif) { kirim('ubah_akun', {p_id:akun[i].id, p_tu:+$('#t'+i).value || null, p_aktif:aktif, p_sandi:''}); }
 function sandiBaru(i) { const s = prompt('Kata sandi baru (minimal 8 karakter)'); if (s) kirim('ubah_akun', {p_id:akun[i].id, p_tu:null, p_aktif:akun[i].aktif, p_sandi:s}); }
 
+// nama kolom untuk tampilan kartu di HP
+new MutationObserver(() => document.querySelectorAll('#app table').forEach(t => {
+  const j = [...t.querySelectorAll('th')].map(x => x.textContent);
+  t.querySelectorAll('tr').forEach(r => r.querySelectorAll('td').forEach((d,i) => d.dataset.l = j[i] || ''));
+})).observe(app, {childList:true, subtree:true});
 start();
 </script>
 </body>
