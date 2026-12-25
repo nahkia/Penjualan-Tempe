@@ -468,6 +468,26 @@ async function hapusTransaksi(laporan, baris) {
   await q(db.rpc('hapus_transaksi', {p_laporan:laporan, p_rincian:baris, p_alasan:alasan}));
   tutup(); await daftar(...saring); alert('Transaksi dihapus');
 }
+const bukaSebelumBukti = buka;
+buka = async (i, diam) => {
+  await bukaSebelumBukti(i, diam);
+  if (me.peran !== 'admin') return;
+  const id = String(rows[i].id), {data} = await db.storage.from('bukti').list(id);
+  if (!data?.length) return;
+  const el = document.createElement('p');
+  data.forEach((f, n) => {
+    const b = document.createElement('button'); b.className = 'w'; b.textContent = `Hapus bukti ${n+1}`;
+    b.onclick = () => hapusBukti(i, id + '/' + f.name);
+    el.append(b, ' ');
+  });
+  $('#detail section').append(el);
+};
+async function hapusBukti(i, path) {
+  if (!confirm('Hapus foto bukti ini? Tidak bisa dikembalikan.')) return;
+  const {data, error} = await db.storage.from('bukti').remove([path]);
+  if (error || !data?.length) return alert(error?.message || 'Gagal menghapus. Jalankan K-hapus-bukti.sql.');
+  await buka(i, true); alert('Bukti dihapus');
+}
 start();
 </script>
 </body>
