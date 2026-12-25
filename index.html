@@ -45,6 +45,8 @@ dt:last-of-type,dd:last-of-type{font-size:1.1rem}#toast{width:92vw}
 .bar{display:grid;grid-template-columns:70px 1fr auto;gap:8px;align-items:center;margin:4px 0;font-size:.85rem}.bar i{display:block;height:12px;background:var(--ac);border-radius:4px}
 .pm{display:flex;gap:6px;margin-top:4px}.pm button{flex:1;padding:4px}a{color:var(--ac)}
 #app:not([data-tab=utang]) #utang,#app:not([data-tab=profil]) #profil,#app[data-tab=utang]>:not(nav,#utang),#app[data-tab=profil]>:not(nav,#profil){display:none}
+nav{overflow-x:auto}nav button{white-space:nowrap}
+#app:not([data-tab=plg]) #plg,#app[data-tab=plg]>:not(nav,#plg){display:none}
 </style>
 </head>
 <body>
@@ -79,9 +81,10 @@ async function start() {
   if (!me?.aktif) { await db.auth.signOut(); alert('Akun belum aktif'); return login(); }
   $('#who').innerHTML = `${esc(me.nama)} (${esc(me.peran)})`;
   [produk, kat] = await Promise.all([q(db.from('produk').select('*').order('nama')), q(db.from('kategori').select('*'))]);
-  app.innerHTML = '<div id="utang"></div><div id="profil"></div><div id="kelola"></div><div id="pilih"></div><div id="form"></div><div id="list"></div><div id="detail"></div>';
+  app.innerHTML = '<div id="plg"></div><div id="utang"></div><div id="profil"></div><div id="kelola"></div><div id="pilih"></div><div id="form"></div><div id="list"></div><div id="detail"></div>';
   const menu = {sales:[['input','Input penjualan'],['laporan','Riwayat']], monev:[['laporan','Monitoring'],['input','Input dan koreksi']], admin:[['laporan','Laporan'],['kelola','Kelola data']]}[me.peran];
-  menu.push(['utang','Piutang'], ['profil','Profil']);
+  menu.push(['plg','Pelanggan'], ['utang','Piutang'], ['profil','Profil']);
+  daftarPelanggan();
   isiProfil(session.user.email.split('@')[0]);
   app.insertAdjacentHTML('afterbegin', `<nav>${menu.map(([t,n]) => `<button data-t="${t}" onclick="tab('${t}')">${n}</button>`).join('')}</nav>`);
   tab(menu[0][0]);
@@ -307,6 +310,27 @@ async function isiProfil(username) {
     .filter(x => x[1]).map(([k,v]) => `<div style="grid-column:1/-1;display:flex;justify-content:space-between;gap:12px"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</dl>
   <p><button onclick="gantiSandi()">Ganti kata sandi</button> <button class="w" onclick="keluar()">Keluar</button></p></section>`;
 }
+async function daftarPelanggan() {
+  const [P, T, G] = await Promise.all([q(db.from('pelanggan').select('*').order('nama')), q(db.from('tu').select('*').order('nama')),
+    me.peran === 'monev' ? q(db.from('profil').select('tu_id').eq('peran', 'sales')) : []]);
+  const titik = me.peran === 'monev' ? T.filter(t => P.some(x => x.tu_id === t.id) || G.some(s => s.tu_id === t.id)) : T;
+  $('#plg').innerHTML = `<section><h2>Pelanggan</h2>${me.peran === 'admin' ? '' : `
+    ${me.peran === 'monev' ? `<label>Titik Usaha<select id="ct">${titik.map(t => `<option value="${t.id}">${esc(t.nama)}</option>`).join('')}</select></label>` : ''}
+    <label>Nama pelanggan baru (satu nama per baris)<textarea id="cn" rows="4" style="width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px"></textarea></label>
+    <p><button class="p" onclick="tambahPelanggan()">Tambah pelanggan</button></p>`}
+    <input placeholder="Cari pelanggan" oninput="for (const r of document.querySelectorAll('#plg tr')) r.hidden = !r.textContent.toLowerCase().includes(this.value.toLowerCase())">
+    <table>${P.map(x => `<tr><td>${esc(x.nama)}<td>${esc(T.find(t => t.id === x.tu_id)?.nama)}${me.peran === 'monev' ? `<td><button onclick="hapusPelanggan(${x.id})">Hapus</button>` : ''}`).join('') || '<tr><td>Belum ada pelanggan'}</table></section>`;
+}
+async function tambahPelanggan() {
+  const n = $('#cn').value.split('\n').map(x => x.trim()).filter(Boolean);
+  if (!n.length) return alert('Isi nama pelanggan');
+  await q(db.rpc('tambah_pelanggan', {p_tu:+$('#ct')?.value || null, p_nama:n}));
+  await daftarPelanggan(); await saran(); alert('Pelanggan tersimpan');
+}
+async function hapusPelanggan(id) {
+  if (!confirm('Hapus pelanggan ini dari daftar? Laporan lama tidak berubah.')) return;
+  await q(db.rpc('hapus_pelanggan', {p_id:id})); await daftarPelanggan(); await saran();
+}
 function saringKata(k) { const i = $('#list input[placeholder]'); i.value = k; cari(k); $('#list').scrollIntoView(); }
 async function piutang(arah) {
   const n = $('#pp').value.trim(), j = Math.abs(Math.floor(+$('#pj').value));
@@ -347,8 +371,8 @@ async function unggah(i, f) {
 gambar = () => { gambarAsli(); document.querySelectorAll('#form input:not([type])').forEach(x => { if (x.parentElement.textContent.startsWith('Nama pelanggan')) x.setAttribute('list', 'pel'); }); saran(); };
 async function saran() {
   if (!$('#pel')) document.body.insertAdjacentHTML('beforeend', '<datalist id="pel"></datalist>');
-  const {data} = await db.from('rincian').select('pelanggan').limit(1000);
-  $('#pel').innerHTML = [...new Set((data || []).map(x => x.pelanggan))].map(n => `<option value="${esc(n)}">`).join('');
+  const [{data}, {data:induk}] = await Promise.all([db.from('rincian').select('pelanggan').limit(1000), db.from('pelanggan').select('nama').order('nama')]);
+  $('#pel').innerHTML = [...new Set([...(induk || []).map(x => x.nama), ...(data || []).map(x => x.pelanggan)])].map(n => `<option value="${esc(n)}">`).join('');
 }
 new MutationObserver(() => document.querySelectorAll('#form .g label').forEach(l => {
   const x = l.querySelector('input[type=number]');
