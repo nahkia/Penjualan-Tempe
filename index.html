@@ -47,6 +47,7 @@ dt:last-of-type,dd:last-of-type{font-size:1.1rem}#toast{width:92vw}
 #app:not([data-tab=utang]) #utang,#app:not([data-tab=profil]) #profil,#app[data-tab=utang]>:not(nav,#utang),#app[data-tab=profil]>:not(nav,#profil){display:none}
 nav{overflow-x:auto}nav button{white-space:nowrap}
 #app:not([data-tab=plg]) #plg,#app[data-tab=plg]>:not(nav,#plg){display:none}
+#app:not([data-tab=prd]) #prd,#app[data-tab=prd]>:not(nav,#prd){display:none}
 </style>
 </head>
 <body>
@@ -54,7 +55,7 @@ nav{overflow-x:auto}nav button{white-space:nowrap}
 <header><strong>Penjualan Tempe &amp; Tahu FKDB</strong><span id="who"></span></header>
 <main id="app"><section>Memuat… Jika tulisan ini tidak hilang, muat ulang halaman.</section></main>
 <script>
-function gagal(m){document.getElementById('app').innerHTML='<section><h2>Website belum bisa dimuat</h2><p>Periksa config.js (sudah diunggah, URL dan kunci benar, tanda kutip lengkap) dan koneksi internet.</p><p class="w"></p></section>';document.querySelector('#app .w').textContent=m}
+function gagal(m){try{if(me){alert(m);return}}catch{}document.getElementById('app').innerHTML='<section><h2>Website belum bisa dimuat</h2><p>Periksa config.js (sudah diunggah, URL dan kunci benar, tanda kutip lengkap) dan koneksi internet.</p><p class="w"></p></section>';document.querySelector('#app .w').textContent=m}
 addEventListener('error',e=>gagal(e.message||'Ada file yang gagal dimuat'));
 addEventListener('unhandledrejection',e=>gagal(e.reason?.message||e.reason));
 </script>
@@ -71,8 +72,10 @@ window.alert = m => { const t = $('#toast'); t.textContent = m; t.className = 'o
 function tab(n) { app.dataset.tab = n; document.querySelectorAll('nav button').forEach(b => b.className = b.dataset.t === n ? 'on' : ''); }
 function cari(v) { document.querySelectorAll('#list table tr').forEach((r,i) => r.hidden = i > 0 && !r.textContent.toLowerCase().includes(v.toLowerCase())); }
 let me, produk = [], kat = [], F, rows = [];
-const q = async p => { const {data, error} = await p; if (error) { alert(error.message); throw error; } return data; };
-const item = () => ({produk_id: produk[0]?.id, diambil:0, terjual:0, retur:0});
+const q = async p => { const {data, error} = await p; if (error) { const m = /does not exist|schema cache|Could not find/i.test(error.message) ? 'Database belum lengkap, jalankan file SQL yang belum dijalankan. ' + error.message : error.message; alert(m); throw new Error(m); } return data; };
+let PLG = [];
+const cocok = p => !p.tu_id || p.tu_id === F?.tu;
+const item = () => ({produk_id: produk.find(p => p.aktif && cocok(p))?.id, diambil:0, terjual:0, retur:0});
 
 async function start() {
   const {data:{session}} = await db.auth.getSession();
@@ -81,8 +84,9 @@ async function start() {
   if (!me?.aktif) { await db.auth.signOut(); alert('Akun belum aktif'); return login(); }
   $('#who').innerHTML = `${esc(me.nama)} (${esc(me.peran)})`;
   [produk, kat] = await Promise.all([q(db.from('produk').select('*').order('nama')), q(db.from('kategori').select('*'))]);
-  app.innerHTML = '<div id="plg"></div><div id="utang"></div><div id="profil"></div><div id="kelola"></div><div id="pilih"></div><div id="form"></div><div id="list"></div><div id="detail"></div>';
+  app.innerHTML = '<div id="prd"></div><div id="plg"></div><div id="utang"></div><div id="profil"></div><div id="kelola"></div><div id="pilih"></div><div id="form"></div><div id="list"></div><div id="detail"></div>';
   const menu = {sales:[['input','Input penjualan'],['laporan','Riwayat']], monev:[['laporan','Monitoring'],['input','Input dan koreksi']], admin:[['laporan','Laporan'],['kelola','Kelola data']]}[me.peran];
+  if (me.peran === 'monev') { menu.push(['prd','Produk']); daftarProduk(); }
   menu.push(['plg','Pelanggan'], ['utang','Piutang'], ['profil','Profil']);
   daftarPelanggan();
   isiProfil(session.user.email.split('@')[0]);
@@ -112,6 +116,8 @@ async function keluar() { await db.auth.signOut(); location.reload(); }
 async function muat(tgl, sid = F?.sales_id || me.id) {
   const l = (await q(db.from('ringkas').select('*').eq('sales_id', sid).eq('tanggal', tgl)))[0];
   F = {sales_id:sid, tanggal:tgl, status:l?.status || 'draft', uang:l?.uang || 0, catatan:l?.catatan || '', cust:[], biaya:[]};
+  F.tu = l?.tu_id ?? (await q(db.from('profil').select('tu_id').eq('id', sid)))[0]?.tu_id;
+  PLG = await q(db.from('pelanggan').select('*').eq('tu_id', F.tu).order('nama'));
   if (l) {
     const [r, b] = await Promise.all([q(db.from('rincian').select('*').eq('laporan_id', l.id).order('id')), q(db.from('pengeluaran').select('*').eq('laporan_id', l.id))]);
     r.forEach(x => { let c = F.cust.find(c => c.nama === x.pelanggan); if (!c) F.cust.push(c = {nama:x.pelanggan, item:[]}); c.item.push(x); });
@@ -126,9 +132,9 @@ function gambar() {
   const opsi = (list, id) => list.map(o => `<option value="${o.id}" ${o.id == id ? 'selected' : ''}>${esc(o.nama)}${o.harga != null ? ' ' + rp(o.harga) : ''}</option>`).join('');
   $('#form').innerHTML = `<section><h2>Laporan penjualan</h2><label>Tanggal<input type="date" value="${F.tanggal}" max="${hari()}" onchange="muat(this.value)"></label><p>Status: <span class="b ${F.status}">${F.status}</span></p></section>` +
   (kunci ? '<section>Laporan terkunci. Buka rinciannya di riwayat.</section>' :
-  F.cust.map((c,i) => `<section><label>Nama pelanggan<input value="${esc(c.nama)}" oninput="F.cust[${i}].nama=this.value;hitung()"></label>
+  F.cust.map((c,i) => `<section><label>Nama pelanggan<select onchange="F.cust[${i}].nama=this.value"><option value="">Pilih pelanggan</option>${[...new Set([...PLG.map(x => x.nama), c.nama].filter(Boolean))].map(n => `<option ${n === c.nama ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
   ${c.item.map((t,j) => { const p = `F.cust[${i}].item[${j}]`; return `<div class="g">
-    <label>Produk<select onchange="${p}.produk_id=+this.value;delete ${p}.harga;hitung()">${opsi(produk.filter(x => x.aktif || x.id === t.produk_id), t.produk_id)}</select></label>
+    <label>Produk<select onchange="${p}.produk_id=+this.value;delete ${p}.harga;hitung()">${opsi(produk.filter(x => (x.aktif && cocok(x)) || x.id === t.produk_id), t.produk_id)}</select></label>
     <label>Diambil${num(p+'.diambil', t.diambil)}</label><label>Terjual${num(p+'.terjual', t.terjual)}</label><label>Retur${num(p+'.retur', t.retur)}</label>
     <label>Sisa<b id="s${i}_${j}" style="display:block;padding:8px"></b></label><button onclick="F.cust[${i}].item.splice(${j},1);gambar()">Hapus</button></div>`; }).join('')}
   <button onclick="F.cust[${i}].item.push(item());gambar()">+ Tambah produk</button> <button onclick="F.cust.splice(${i},1);gambar()">Hapus pelanggan</button></section>`).join('') +
@@ -151,7 +157,9 @@ function hitung() {
   $('#sum').innerHTML = [['Nilai penjualan',jual],['Uang diterima',F.uang],['Selisih',jual-F.uang],['Pengeluaran diajukan',biaya],['Setoran sementara',F.uang-biaya]]
     .map(([k,v]) => `<dt>${k}</dt><dd class="${v < 0 || (k === 'Selisih' && v) ? 'w' : ''}">${rp(v)}</dd>`).join('');
 }
+const tanpaNama = () => F.cust.some(c => !c.nama) && (alert('Pilih nama pelanggan di setiap bagian'), true);
 async function simpan(kirim) {
+  if (tanpaNama()) return;
   if (kirim && !confirm('Kirim laporan? Setelah dikirim tidak bisa diubah.')) return;
   await q(db.rpc('simpan_laporan', {p_tanggal:F.tanggal, p_uang:F.uang, p_catatan:F.catatan, p_kirim:kirim,
     p_rinci:F.cust.flatMap(c => c.item.map(t => ({pelanggan:c.nama, produk_id:t.produk_id, diambil:t.diambil, terjual:t.terjual, retur:t.retur}))),
@@ -161,6 +169,7 @@ async function simpan(kirim) {
 }
 
 async function simpanMonev() {
+  if (tanpaNama()) return;
   const alasan = prompt('Alasan input atau koreksi (wajib)');
   if (!alasan) return;
   await q(db.rpc('simpan_oleh_monev', {p_sales:F.sales_id, p_tanggal:F.tanggal, p_uang:F.uang, p_catatan:F.catatan, p_alasan:alasan,
@@ -247,7 +256,7 @@ async function kelola() {
   <div class="x"><table>${titik.map((t,i) => `<tr><td>${esc(t.nama)}<td><button onclick="ubahTitik(${i})">Ubah nama</button> <button class="w" onclick="hapus('titik',titik[${i}])">Hapus</button>`).join('')}</table></div></section>
   <section><h2>Produk dan harga</h2><div class="g"><label>Nama produk<input id="pn"></label><label>Harga (Rp)<input id="ph" type="number" min="1"></label>
   <button class="p" onclick="kirim('simpan_produk',{p_id:null,p_nama:$('#pn').value,p_harga:+$('#ph').value,p_aktif:true})">Tambah produk</button></div>
-  <div class="x"><table>${produk.map((p,i) => `<tr><td>${esc(p.nama)}<td>${rp(p.harga)}<td>${p.aktif ? 'Aktif' : 'Nonaktif'}<td><button onclick="ubahProduk(${i})">Ubah</button> <button onclick="saklarProduk(${i})">${p.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button> <button class="w" onclick="hapus('produk',produk[${i}])">Hapus</button>`).join('')}</table></div></section>
+  <div class="x"><table>${produk.map((p,i) => `<tr><td>${esc(p.nama)}<td>${p.tu_id ? nt(p.tu_id) : 'Semua titik'}<td>${rp(p.harga)}<td>${p.aktif ? 'Aktif' : 'Nonaktif'}<td><button onclick="ubahProduk(${i})">Ubah</button> <button onclick="saklarProduk(${i})">${p.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button> <button class="w" onclick="hapus('produk',produk[${i}])">Hapus</button>`).join('')}</table></div></section>
   <section><h2>Akun</h2><div class="g"><label>Nama lengkap<input id="an"></label><label>Username<input id="au" autocomplete="off"></label>
   <label>Kata sandi<input id="as" type="password" autocomplete="new-password"></label>
   <label>Peran<select id="ap"><option value="sales">Sales</option><option value="monev">Monev</option><option value="admin">Admin</option></select></label>
@@ -325,12 +334,33 @@ async function tambahPelanggan() {
   const n = $('#cn').value.split('\n').map(x => x.trim()).filter(Boolean);
   if (!n.length) return alert('Isi nama pelanggan');
   await q(db.rpc('tambah_pelanggan', {p_tu:+$('#ct')?.value || null, p_nama:n}));
-  await daftarPelanggan(); await saran(); alert('Pelanggan tersimpan');
+  await daftarPelanggan(); await segarkanForm(); alert('Pelanggan tersimpan');
 }
 async function hapusPelanggan(id) {
   if (!confirm('Hapus pelanggan ini dari daftar? Laporan lama tidak berubah.')) return;
-  await q(db.rpc('hapus_pelanggan', {p_id:id})); await daftarPelanggan(); await saran();
+  await q(db.rpc('hapus_pelanggan', {p_id:id})); await daftarPelanggan(); await segarkanForm();
 }
+async function segarkanForm() {
+  await saran();
+  if (!F) return;
+  PLG = await q(db.from('pelanggan').select('*').eq('tu_id', F.tu).order('nama'));
+  gambar();
+}
+let titikSaya = [];
+async function daftarProduk() {
+  const [G, T, P] = await Promise.all([q(db.from('tugas_monev').select('*').eq('monev_id', me.id)), q(db.from('tu').select('*').order('nama')), q(db.from('produk').select('*').order('nama'))]);
+  produk = P; titikSaya = T.filter(t => G.some(x => x.tu_id === t.id));
+  const pilih = +$('#dt')?.value || titikSaya[0]?.id;
+  $('#prd').innerHTML = `<section><h2>Produk per Titik Usaha</h2><label>Titik Usaha<select id="dt" onchange="daftarProduk()">${titikSaya.map(t => `<option value="${t.id}" ${t.id === pilih ? 'selected' : ''}>${esc(t.nama)}</option>`).join('')}</select></label>
+  <div class="g"><label>Jenis tempe atau tahu<input id="dn"></label><label>Harga (Rp)<input id="dh" type="number" min="1"></label><button class="p" onclick="simpanProduk(null,$('#dn').value,+$('#dh').value,true)">Tambah produk</button></div>
+  <table>${P.filter(p => !p.tu_id || p.tu_id === pilih).map(p => `<tr><td>${esc(p.nama)}<td>${rp(p.harga)}<td>${p.tu_id ? (p.aktif ? 'Aktif' : 'Nonaktif') : 'Semua titik (diatur Admin)'}<td>${p.tu_id ? `<button onclick="ubahHarga(${p.id})">Ubah harga</button> <button onclick="saklarTitik(${p.id})">${p.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''}`).join('')}</table></section>`;
+}
+async function simpanProduk(id, nama, harga, aktif) {
+  await q(db.rpc('simpan_produk_titik', {p_id:id, p_tu:+$('#dt').value, p_nama:nama, p_harga:harga, p_aktif:aktif}));
+  await daftarProduk(); if (F) gambar(); alert('Produk tersimpan');
+}
+function ubahHarga(id) { const p = produk.find(x => x.id === id), h = prompt('Harga baru (angka saja)', p.harga); if (h) simpanProduk(id, p.nama, +h, p.aktif); }
+function saklarTitik(id) { const p = produk.find(x => x.id === id); simpanProduk(id, p.nama, p.harga, !p.aktif); }
 function saringKata(k) { const i = $('#list input[placeholder]'); i.value = k; cari(k); $('#list').scrollIntoView(); }
 async function piutang(arah) {
   const n = $('#pp').value.trim(), j = Math.abs(Math.floor(+$('#pj').value));
