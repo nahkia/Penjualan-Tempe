@@ -69,6 +69,14 @@ addEventListener('unhandledrejection',e=>gagal(e.reason?.message||e.reason));
 <script src="config.js"></script>
 <script>
 const db = supabase.createClient(KONFIG.url, KONFIG.anonKey);
+if (KONFIG.sheetUrl) {
+  const rpcAsli = db.rpc.bind(db);
+  db.rpc = async (...a) => {
+    const hasil = await rpcAsli(...a);
+    if (!hasil.error) fetch(KONFIG.sheetUrl, {method:'POST', mode:'no-cors', keepalive:true}).catch(() => {});
+    return hasil;
+  };
+}
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const rp = n => 'Rp' + Number(n || 0).toLocaleString('id-ID');
