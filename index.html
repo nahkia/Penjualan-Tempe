@@ -415,6 +415,21 @@ new MutationObserver(() => document.querySelectorAll('#form .g label').forEach(l
   }
   x.after(d);
 })).observe(app, {childList:true, subtree:true});
+const bukaSebelumHapus = buka;
+buka = async (i, diam) => {
+  await bukaSebelumHapus(i, diam);
+  if (me.peran !== 'admin') return;
+  const r = rows[i];
+  const d = await q(db.from('rincian').select('*').eq('laporan_id', r.id).order('id'));
+  $('#detail section').insertAdjacentHTML('beforeend', `<h2>Hapus transaksi</h2>${d.map(x => `<p>${esc(x.pelanggan)}, ${esc(produk.find(p => p.id === x.produk_id)?.nama)}, ${rp(x.nilai)} <button class="w" onclick="hapusTransaksi(${r.id},${x.id})">Hapus baris</button></p>`).join('')}
+  <p><button class="w" onclick="hapusTransaksi(${r.id},null)">Hapus seluruh laporan</button></p>`);
+};
+async function hapusTransaksi(laporan, baris) {
+  const alasan = prompt(baris ? 'Alasan menghapus baris ini' : 'Alasan menghapus seluruh laporan');
+  if (!alasan || !confirm('Yakin hapus? Tidak bisa dibatalkan dari website.')) return;
+  await q(db.rpc('hapus_transaksi', {p_laporan:laporan, p_rincian:baris, p_alasan:alasan}));
+  tutup(); await daftar(...saring); alert('Transaksi dihapus');
+}
 start();
 </script>
 </body>
