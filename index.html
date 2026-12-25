@@ -44,6 +44,7 @@ dt:last-of-type,dd:last-of-type{font-size:1.1rem}#toast{width:92vw}
 .kartu{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.kartu b{display:block;font-size:1.8rem;color:var(--ac)}
 .bar{display:grid;grid-template-columns:70px 1fr auto;gap:8px;align-items:center;margin:4px 0;font-size:.85rem}.bar i{display:block;height:12px;background:var(--ac);border-radius:4px}
 .pm{display:flex;gap:6px;margin-top:4px}.pm button{flex:1;padding:4px}a{color:var(--ac)}
+#app:not([data-tab=utang]) #utang,#app:not([data-tab=profil]) #profil,#app[data-tab=utang]>:not(nav,#utang),#app[data-tab=profil]>:not(nav,#profil){display:none}
 </style>
 </head>
 <body>
@@ -76,10 +77,12 @@ async function start() {
   if (!session) return login();
   me = (await q(db.from('profil').select('*').eq('id', session.user.id)))[0];
   if (!me?.aktif) { await db.auth.signOut(); alert('Akun belum aktif'); return login(); }
-  $('#who').innerHTML = `${esc(me.nama)} (${esc(me.peran)}) <button onclick="keluar()">Keluar</button>`;
+  $('#who').innerHTML = `${esc(me.nama)} (${esc(me.peran)})`;
   [produk, kat] = await Promise.all([q(db.from('produk').select('*').order('nama')), q(db.from('kategori').select('*'))]);
-  app.innerHTML = '<div id="kelola"></div><div id="pilih"></div><div id="form"></div><div id="list"></div><div id="detail"></div>';
+  app.innerHTML = '<div id="utang"></div><div id="profil"></div><div id="kelola"></div><div id="pilih"></div><div id="form"></div><div id="list"></div><div id="detail"></div>';
   const menu = {sales:[['input','Input penjualan'],['laporan','Riwayat']], monev:[['laporan','Monitoring'],['input','Input dan koreksi']], admin:[['laporan','Laporan'],['kelola','Kelola data']]}[me.peran];
+  menu.push(['utang','Piutang'], ['profil','Profil']);
+  isiProfil(session.user.email.split('@')[0]);
   app.insertAdjacentHTML('afterbegin', `<nav>${menu.map(([t,n]) => `<button data-t="${t}" onclick="tab('${t}')">${n}</button>`).join('')}</nav>`);
   tab(menu[0][0]);
   F = undefined;
@@ -294,9 +297,15 @@ async function dasbor() {
   ${me.peran !== 'sales' ? `<p>Belum kirim hari ini: ${belum.map(s => esc(s.nama)).join(', ') || 'semua sudah'}</p>` : ''}</section>
   <section><h2>Penjualan 7 hari</h2>${grafik(tgl.map(t => [t.slice(5), jumlah(r => r.tanggal === t)]))}
   ${me.peran !== 'sales' ? '<h2>Per Titik Usaha</h2>' + grafik([...new Set(minggu.map(r => r.titik))].map(t => [t, jumlah(r => r.titik === t)])) : ''}</section>
-  <section><h2>Piutang pelanggan</h2>${Object.entries(saldo).filter(x => x[1]).map(([n,v]) => `<div>${esc(n)}: <b>${rp(v)}</b></div>`).join('') || '<p>Tidak ada piutang.</p>'}
-  ${me.peran === 'sales' ? `<div class="g"><label>Pelanggan<input id="pp" list="pel"></label><label>Nominal<input id="pj" type="number" min="1"></label><button onclick="piutang(1)">Catat piutang</button><button onclick="piutang(-1)">Catat pembayaran</button></div><small>Uang pembayaran piutang tetap dimasukkan ke uang diterima pada laporan.</small>` : ''}
-  <p><button onclick="gantiSandi()">Ganti kata sandi saya</button></p></section>`;
+  `;
+  if (!$('#utang').contains(document.activeElement)) $('#utang').innerHTML = `<section><h2>Piutang pelanggan</h2>${Object.entries(saldo).filter(x => x[1]).map(([n,v]) => `<div>${esc(n)}: <b>${rp(v)}</b></div>`).join('') || '<p>Tidak ada piutang.</p>'}
+  ${me.peran === 'sales' ? `<div class="g"><label>Pelanggan<input id="pp" list="pel"></label><label>Nominal<input id="pj" type="number" min="1"></label><button onclick="piutang(1)">Catat piutang</button><button onclick="piutang(-1)">Catat pembayaran</button></div><small>Uang pembayaran piutang tetap dimasukkan ke uang diterima pada laporan.</small>` : ''}</section>`;
+}
+async function isiProfil(username) {
+  const t = me.tu_id && me.peran === 'sales' ? (await q(db.from('tu').select('nama').eq('id', me.tu_id)))[0]?.nama : '';
+  $('#profil').innerHTML = `<section><h2>Profil saya</h2><dl style="grid-template-columns:auto 1fr">${[['Nama',me.nama],['Username',username],['Peran',me.peran],['Titik Usaha',t]]
+    .filter(x => x[1]).map(([k,v]) => `<div style="grid-column:1/-1;display:flex;justify-content:space-between;gap:12px"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</dl>
+  <p><button onclick="gantiSandi()">Ganti kata sandi</button> <button class="w" onclick="keluar()">Keluar</button></p></section>`;
 }
 function saringKata(k) { const i = $('#list input[placeholder]'); i.value = k; cari(k); $('#list').scrollIntoView(); }
 async function piutang(arah) {
