@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#0f4f3a">
 <title>Penjualan Tempe & Tahu FKDB</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap">
 <style>
@@ -39,6 +40,10 @@ td{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6
 td::before{content:attr(data-l);margin-right:auto;color:var(--mut);font-size:.82rem;text-align:left}tr td:last-child{border-bottom:0}tr:hover td{background:none}
 dt:last-of-type,dd:last-of-type{font-size:1.1rem}#toast{width:92vw}
 }
+[data-tab=input] #dasbor,[data-tab=kelola] #dasbor{display:none}
+.kartu{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.kartu b{display:block;font-size:1.8rem;color:var(--ac)}
+.bar{display:grid;grid-template-columns:70px 1fr auto;gap:8px;align-items:center;margin:4px 0;font-size:.85rem}.bar i{display:block;height:12px;background:var(--ac);border-radius:4px}
+.pm{display:flex;gap:6px;margin-top:4px}.pm button{flex:1;padding:4px}a{color:var(--ac)}
 </style>
 </head>
 <body>
@@ -193,11 +198,12 @@ async function daftar(dari = '', sampai = '') {
   <input placeholder="Cari sales, titik, atau status" oninput="cari(this.value)"><div class="x"><table><tr><th>Tanggal<th>Titik Usaha<th>Sales<th>Penjualan<th>Diterima<th>Setoran<th>Status<th></tr>
   ${rows.map((r,i) => `<tr><td>${r.tanggal}<td>${esc(r.titik)}<td>${esc(r.sales)}<td>${rp(r.penjualan)}<td class="${r.penjualan != r.uang ? 'w' : ''}">${rp(r.uang)}<td>${rp(r.setoran_final)}<td><span class="b ${r.status}">${r.status}</span><td><button onclick="buka(${i})">Rincian</button>`).join('') || '<tr><td colspan="8">Belum ada laporan'}</table></div></section>`;
 }
+function tutup() { $('#detail').innerHTML = ''; dibuka = undefined; $('#list').scrollIntoView(); }
 async function buka(i, diam) {
   const r = rows[i]; dibuka = r.id;
   const [d, b, h] = await Promise.all(['rincian','pengeluaran','riwayat'].map(t => q(db.from(t).select('*').eq('laporan_id', r.id).order('id'))));
   const periksaBisa = me.peran === 'monev' && r.status === 'submitted';
-  $('#detail').innerHTML = `<section><h2>${esc(r.sales)}, ${r.tanggal}</h2><div class="x"><table><tr><th>Pelanggan<th>Produk<th>Ambil<th>Jual<th>Retur<th>Sisa<th>Nilai</tr>
+  $('#detail').innerHTML = `<section><button style="float:right" onclick="tutup()">Tutup</button><h2>${esc(r.sales)}, ${r.tanggal}</h2><div class="x"><table><tr><th>Pelanggan<th>Produk<th>Ambil<th>Jual<th>Retur<th>Sisa<th>Nilai</tr>
   ${d.map(x => `<tr><td>${esc(x.pelanggan)}<td>${esc(produk.find(p => p.id === x.produk_id)?.nama)}<td>${x.diambil}<td>${x.terjual}<td>${x.retur}<td>${x.sisa}<td>${rp(x.nilai)}`).join('')}</table></div>
   <p>Selisih ${rp(r.penjualan - r.uang)}. Catatan: ${esc(r.catatan) || '-'}<br>Setoran sementara ${rp(r.setoran_sementara)}, final ${rp(r.setoran_final)}</p>
   ${b.map(x => `<p>${esc(kat.find(k => k.id === x.kategori_id)?.nama)} ${rp(x.nominal)} (${x.status}) ${esc(x.ket)} ${esc(x.alasan)}
@@ -265,6 +271,86 @@ function sandiBaru(i) { const s = prompt('Kata sandi baru (minimal 8 karakter)')
 new MutationObserver(() => document.querySelectorAll('#app table').forEach(t => {
   const j = [...t.querySelectorAll('th')].map(x => x.textContent);
   t.querySelectorAll('tr').forEach(r => r.querySelectorAll('td').forEach((d,i) => d.dataset.l = j[i] || ''));
+})).observe(app, {childList:true, subtree:true});
+const daftarAsli = daftar, bukaAsli = buka, gambarAsli = gambar;
+daftar = async (...a) => { await daftarAsli(...a); await dasbor(); };
+async function dasbor() {
+  if (!$('#dasbor')) $('#list').insertAdjacentHTML('beforebegin', '<div id="dasbor"></div>');
+  const [L, P, S] = await Promise.all([q(db.from('laporan').select('id,diserahkan')), q(db.from('piutang').select('*')),
+    q(db.from('profil').select('*').eq('peran', 'sales').eq('aktif', true))]);
+  const belumSetor = rows.filter(r => r.status === 'verified' && L.find(l => l.id === r.id)?.diserahkan == null);
+  const sudah = new Set(rows.filter(r => r.tanggal === hari() && r.status !== 'draft').map(r => r.sales_id));
+  const belum = S.filter(s => !sudah.has(s.id));
+  const kartu = [['Menunggu verifikasi', 'submitted'], ['Perlu diperbaiki', 'revisi']]
+    .map(([n,k]) => `<button onclick="saringKata('${k}')">${n}<b>${rows.filter(r => r.status === k).length}</b></button>`).join('')
+    + `<button onclick="saringKata('verified')">Belum dicatat setor<b>${belumSetor.length}</b></button>`;
+  const tgl = [...Array(7)].map((_,i) => new Date(Date.parse(hari()) - (6-i)*864e5).toISOString().slice(0,10));
+  const minggu = rows.filter(r => tgl.includes(r.tanggal));
+  const grafik = data => { const m = Math.max(1, ...data.map(d => d[1])); return data.map(([n,v]) =>
+    `<div class="bar"><span>${esc(n)}</span><i style="width:${v/m*100}%"></i><small>${rp(v)}</small></div>`).join(''); };
+  const jumlah = (f) => minggu.filter(f).reduce((a,r) => a + Number(r.penjualan), 0);
+  const saldo = {}; P.forEach(x => saldo[x.pelanggan] = (saldo[x.pelanggan] || 0) + Number(x.nominal));
+  $('#dasbor').innerHTML = `<section><h2>Perlu tindakan</h2><div class="kartu">${kartu}</div>
+  ${me.peran !== 'sales' ? `<p>Belum kirim hari ini: ${belum.map(s => esc(s.nama)).join(', ') || 'semua sudah'}</p>` : ''}</section>
+  <section><h2>Penjualan 7 hari</h2>${grafik(tgl.map(t => [t.slice(5), jumlah(r => r.tanggal === t)]))}
+  ${me.peran !== 'sales' ? '<h2>Per Titik Usaha</h2>' + grafik([...new Set(minggu.map(r => r.titik))].map(t => [t, jumlah(r => r.titik === t)])) : ''}</section>
+  <section><h2>Piutang pelanggan</h2>${Object.entries(saldo).filter(x => x[1]).map(([n,v]) => `<div>${esc(n)}: <b>${rp(v)}</b></div>`).join('') || '<p>Tidak ada piutang.</p>'}
+  ${me.peran === 'sales' ? `<div class="g"><label>Pelanggan<input id="pp" list="pel"></label><label>Nominal<input id="pj" type="number" min="1"></label><button onclick="piutang(1)">Catat piutang</button><button onclick="piutang(-1)">Catat pembayaran</button></div><small>Uang pembayaran piutang tetap dimasukkan ke uang diterima pada laporan.</small>` : ''}
+  <p><button onclick="gantiSandi()">Ganti kata sandi saya</button></p></section>`;
+}
+function saringKata(k) { const i = $('#list input[placeholder]'); i.value = k; cari(k); $('#list').scrollIntoView(); }
+async function piutang(arah) {
+  const n = $('#pp').value.trim(), j = Math.abs(Math.floor(+$('#pj').value));
+  if (!n || !j) return alert('Isi pelanggan dan nominal');
+  await q(db.rpc('catat_piutang', {p_pelanggan:n, p_nominal:j*arah})); await dasbor(); alert('Tersimpan');
+}
+async function gantiSandi() {
+  const s = prompt('Kata sandi baru (minimal 8 karakter)');
+  if (!s) return;
+  if (s.length < 8) return alert('Minimal 8 karakter');
+  const {error} = await db.auth.updateUser({password:s});
+  alert(error ? error.message : 'Kata sandi diganti');
+}
+buka = async (i, diam) => {
+  await bukaAsli(i, diam);
+  const r = rows[i], el = $('#detail section');
+  const l = (await q(db.from('laporan').select('diserahkan').eq('id', r.id)))[0];
+  const {data:foto} = await db.storage.from('bukti').list(String(r.id));
+  const tautan = foto?.length ? (await db.storage.from('bukti').createSignedUrls(foto.map(f => r.id + '/' + f.name), 3600)).data : [];
+  const teks = `Closing ${r.tanggal}\n${r.sales} (${r.titik})\nPenjualan ${rp(r.penjualan)}\nDiterima ${rp(r.uang)}\nSetoran final ${rp(r.setoran_final)}\nStatus ${r.status}`;
+  el.insertAdjacentHTML('beforeend', `<h2>Setoran dan bukti</h2><p>${l.diserahkan == null ? 'Setoran belum dicatat' : `Diserahkan ${rp(l.diserahkan)}, kurang/lebih ${rp(r.setoran_final - l.diserahkan)}`}
+  ${me.peran === 'monev' && r.status === 'verified' ? `<button onclick="setor(${i})">Catat setoran</button>` : ''}</p>
+  <p>${tautan.map((x,n) => `<a href="${esc(x.signedUrl)}" target="_blank" rel="noopener">Bukti ${n+1}</a>`).join(' ')}</p>
+  <label>Tambah foto bukti<input type="file" accept="image/*" onchange="unggah(${i},this.files[0])"></label>
+  <p><a href="https://wa.me/?text=${encodeURIComponent(teks)}" target="_blank" rel="noopener">Bagikan closing ke WhatsApp</a></p>`);
+};
+async function setor(i) {
+  const n = prompt('Uang yang diterima Titik Usaha (angka saja)');
+  if (n === null || !/^\d+$/.test(n)) return;
+  await q(db.rpc('catat_setoran', {p_id:rows[i].id, p_nominal:+n})); await dasbor(); await buka(i, true);
+}
+async function unggah(i, f) {
+  if (!f) return;
+  const {error} = await db.storage.from('bukti').upload(`${rows[i].id}/${Date.now()}.${f.type.split('/')[1]}`, f);
+  if (error) return alert(error.message);
+  await buka(i, true); alert('Foto tersimpan');
+}
+gambar = () => { gambarAsli(); document.querySelectorAll('#form input:not([type])').forEach(x => { if (x.parentElement.textContent.startsWith('Nama pelanggan')) x.setAttribute('list', 'pel'); }); saran(); };
+async function saran() {
+  if (!$('#pel')) document.body.insertAdjacentHTML('beforeend', '<datalist id="pel"></datalist>');
+  const {data} = await db.from('rincian').select('pelanggan').limit(1000);
+  $('#pel').innerHTML = [...new Set((data || []).map(x => x.pelanggan))].map(n => `<option value="${esc(n)}">`).join('');
+}
+new MutationObserver(() => document.querySelectorAll('#form .g label').forEach(l => {
+  const x = l.querySelector('input[type=number]');
+  if (!x || l.querySelector('.pm') || !/^(Diambil|Terjual|Retur)/.test(l.textContent)) return;
+  const d = document.createElement('span'); d.className = 'pm';
+  for (const [t,n] of [['−',-1],['+',1]]) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = t;
+    b.onclick = () => { x.value = Math.max(0, +x.value + n); x.dispatchEvent(new Event('input')); };
+    d.append(b);
+  }
+  x.after(d);
 })).observe(app, {childList:true, subtree:true});
 start();
 </script>
