@@ -48,6 +48,12 @@ dt:last-of-type,dd:last-of-type{font-size:1.1rem}#toast{width:92vw}
 nav{overflow-x:auto}nav button{white-space:nowrap}
 #app:not([data-tab=plg]) #plg,#app[data-tab=plg]>:not(nav,#plg){display:none}
 #app:not([data-tab=prd]) #prd,#app[data-tab=prd]>:not(nav,#prd){display:none}
+.sambut{max-width:420px;margin:8vh auto;text-align:center;padding:36px 24px;border-top:5px solid var(--soy);animation:muncul .7s ease both}
+.sambut>*{animation:muncul .6s ease both}.sambut img{width:96px;border-radius:22px;animation:pop .8s .15s cubic-bezier(.2,1.6,.4,1) both}
+.sambut h2{font-size:2rem;animation-delay:.4s}.sambut p{color:var(--mut);animation-delay:.6s}.sambut button{width:100%;animation-delay:.85s}
+.login{animation:muncul .4s ease both}
+@keyframes muncul{from{opacity:0;transform:translateY(18px)}}@keyframes pop{from{opacity:0;transform:scale(.4)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
 <body>
@@ -103,6 +109,11 @@ async function pilihSales() {
   $('#pilih').innerHTML = `<section><h2>Input atau koreksi penjualan</h2><label>Pilih sales<select onchange="this.value&&muat(hari(),this.value)"><option value="">Pilih sales</option>${s.map(x => `<option value="${x.id}">${esc(x.nama)}</option>`).join('')}</select></label></section>`;
 }
 function login() {
+  $('#who').innerHTML = '';
+  app.innerHTML = `<section class="sambut"><img src="icon-192.png" alt="" onerror="this.onerror=null;this.remove()">
+  <h2>Selamat datang</h2><p>Aplikasi Pelaporan Penjualan<br>Tempe &amp; Tahu FKDB</p><button class="p" onclick="formMasuk()">Masuk</button></section>`;
+}
+function formMasuk() {
   $('#who').innerHTML = '';
   app.innerHTML = `<section class="login"><h2>Masuk ke akun Anda</h2><label>Username<input id="u" autocomplete="username"></label>
   <label>Kata sandi<input id="s" type="password" autocomplete="current-password"></label><p><button class="p" onclick="masuk()">Masuk</button></p></section>`;
