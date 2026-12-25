@@ -23,9 +23,15 @@ dt:last-of-type,dd:last-of-type{border-top:2px solid var(--soy);padding-top:10px
 .login{max-width:380px;margin:8vh auto}.login button{width:100%}
 .b{padding:2px 10px;border-radius:99px;background:var(--soft);font-size:.8rem;font-weight:700}.verified{background:var(--ac);color:var(--on)}.submitted{background:var(--soy);color:#17271f}.revisi,.rejected{color:var(--warn);border:1px solid}
 .stat{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin:12px 0}.stat div{border-left:4px solid var(--soy);background:var(--soft);padding:10px 14px;border-radius:8px}.stat b{display:block;font-size:1.3rem}
+nav{display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--line)}nav button{border:0;border-radius:0;background:none;color:var(--mut);border-bottom:3px solid transparent}nav button.on{color:var(--ac);border-bottom-color:var(--soy)}
+[data-tab=input] :is(#kelola,#list,#detail),[data-tab=laporan] :is(#kelola,#pilih,#form),[data-tab=kelola] :is(#pilih,#form,#list,#detail){display:none}
+button{transition:background-color .15s,border-color .15s,transform .1s}button:active{transform:scale(.97)}input,select{transition:border-color .15s}tr:hover td{background:var(--soft)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,200%);visibility:hidden;background:#0f4f3a;color:#fff;padding:12px 20px;border-radius:10px;border-left:5px solid var(--soy);max-width:90vw;z-index:9;transition:.25s}#toast.on{transform:translate(-50%,0);visibility:visible}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
+<div id="toast" role="status"></div>
 <header><strong>Penjualan Tempe &amp; Tahu FKDB</strong><span id="who"></span></header>
 <main id="app"><section>Memuat… Jika tulisan ini tidak hilang, muat ulang halaman.</section></main>
 <script>
@@ -41,6 +47,10 @@ const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const rp = n => 'Rp' + Number(n || 0).toLocaleString('id-ID');
 const hari = () => new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Jakarta'});
+let jeda;
+window.alert = m => { const t = $('#toast'); t.textContent = m; t.className = 'on'; clearTimeout(jeda); jeda = setTimeout(() => t.className = '', 4500); };
+function tab(n) { app.dataset.tab = n; document.querySelectorAll('nav button').forEach(b => b.className = b.dataset.t === n ? 'on' : ''); }
+function cari(v) { document.querySelectorAll('#list table tr').forEach((r,i) => r.hidden = i > 0 && !r.textContent.toLowerCase().includes(v.toLowerCase())); }
 let me, produk = [], kat = [], F, rows = [];
 const q = async p => { const {data, error} = await p; if (error) { alert(error.message); throw error; } return data; };
 const item = () => ({produk_id: produk[0]?.id, diambil:0, terjual:0, retur:0});
@@ -53,6 +63,10 @@ async function start() {
   $('#who').innerHTML = `${esc(me.nama)} (${esc(me.peran)}) <button onclick="keluar()">Keluar</button>`;
   [produk, kat] = await Promise.all([q(db.from('produk').select('*').order('nama')), q(db.from('kategori').select('*'))]);
   app.innerHTML = '<div id="kelola"></div><div id="pilih"></div><div id="form"></div><div id="list"></div><div id="detail"></div>';
+  const menu = {sales:[['input','Input penjualan'],['laporan','Riwayat']], monev:[['laporan','Monitoring'],['input','Input dan koreksi']], admin:[['laporan','Laporan'],['kelola','Kelola data']]}[me.peran];
+  app.insertAdjacentHTML('afterbegin', `<nav>${menu.map(([t,n]) => `<button data-t="${t}" onclick="tab('${t}')">${n}</button>`).join('')}</nav>`);
+  tab(menu[0][0]);
+  F = undefined;
   if (me.peran === 'sales') await muat(hari());
   if (me.peran === 'admin') await kelola();
   if (me.peran === 'monev') await pilihSales();
@@ -134,7 +148,7 @@ async function simpanMonev() {
   $('#detail').innerHTML = '';
   await muat(F.tanggal); await daftar();
 }
-async function koreksi(i) { await muat(rows[i].tanggal, rows[i].sales_id); $('#form').scrollIntoView(); }
+async function koreksi(i) { tab('input'); await muat(rows[i].tanggal, rows[i].sales_id); $('#form').scrollIntoView(); }
 async function daftar(dari = '', sampai = '') {
   let s = db.from('ringkas').select('*').order('tanggal', {ascending:false}).limit(500);
   if (dari) s = s.gte('tanggal', dari);
@@ -145,7 +159,7 @@ async function daftar(dari = '', sampai = '') {
   <div class="g"><label>Dari<input type="date" id="d1" value="${dari}"></label><label>Sampai<input type="date" id="d2" value="${sampai}"></label>
   <button onclick="daftar($('#d1').value,$('#d2').value)">Tampilkan</button><button onclick="unduh()">Unduh CSV</button></div>
   <div class="stat"><div>Nilai penjualan<b>${tot('penjualan')}</b></div><div>Uang diterima<b>${tot('uang')}</b></div><div>Setoran final<b>${tot('setoran_final')}</b></div></div>
-  <div class="x"><table><tr><th>Tanggal<th>Titik Usaha<th>Sales<th>Penjualan<th>Diterima<th>Setoran<th>Status<th></tr>
+  <input placeholder="Cari sales, titik, atau status" oninput="cari(this.value)"><div class="x"><table><tr><th>Tanggal<th>Titik Usaha<th>Sales<th>Penjualan<th>Diterima<th>Setoran<th>Status<th></tr>
   ${rows.map((r,i) => `<tr><td>${r.tanggal}<td>${esc(r.titik)}<td>${esc(r.sales)}<td>${rp(r.penjualan)}<td class="${r.penjualan != r.uang ? 'w' : ''}">${rp(r.uang)}<td>${rp(r.setoran_final)}<td><span class="b ${r.status}">${r.status}</span><td><button onclick="buka(${i})">Rincian</button>`).join('') || '<tr><td colspan="8">Belum ada laporan'}</table></div></section>`;
 }
 async function buka(i) {
