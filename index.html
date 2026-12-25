@@ -137,6 +137,8 @@ async function muat(tgl, sid = F?.sales_id || me.id) {
   F = {sales_id:sid, tanggal:tgl, status:l?.status || 'draft', uang:l?.uang || 0, catatan:l?.catatan || '', cust:[], biaya:[]};
   F.tu = l?.tu_id ?? (await q(db.from('profil').select('tu_id').eq('id', sid)))[0]?.tu_id;
   PLG = await q(db.from('pelanggan').select('*').eq('tu_id', F.tu).order('nama'));
+  const sa = await q(db.rpc('saldo_sekarang', {p_tu:F.tu, p_tanggal:tgl}));
+  F.lama = Object.fromEntries((sa || []).map(x => [x.pelanggan + '|' + x.produk_id, Number(x.jumlah)]));
   if (l) {
     const [r, b] = await Promise.all([q(db.from('rincian').select('*').eq('laporan_id', l.id).order('id')), q(db.from('pengeluaran').select('*').eq('laporan_id', l.id))]);
     r.forEach(x => { let c = F.cust.find(c => c.nama === x.pelanggan); if (!c) F.cust.push(c = {nama:x.pelanggan, item:[]}); c.item.push(x); });
@@ -151,11 +153,11 @@ function gambar() {
   const opsi = (list, id) => list.map(o => `<option value="${o.id}" ${o.id == id ? 'selected' : ''}>${esc(o.nama)}${o.harga != null ? ' ' + rp(o.harga) : ''}</option>`).join('');
   $('#form').innerHTML = `<section><h2>Laporan penjualan</h2><label>Tanggal<input type="date" value="${F.tanggal}" max="${hari()}" onchange="muat(this.value)"></label><p>Status: <span class="b ${F.status}">${F.status}</span></p></section>` +
   (kunci ? '<section>Laporan terkunci. Buka rinciannya di riwayat.</section>' :
-  F.cust.map((c,i) => `<section><label>Nama pelanggan<select onchange="F.cust[${i}].nama=this.value"><option value="">Pilih pelanggan</option>${[...new Set([...PLG.map(x => x.nama), c.nama].filter(Boolean))].map(n => `<option ${n === c.nama ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+  F.cust.map((c,i) => `<section><label>Nama pelanggan<select onchange="F.cust[${i}].nama=this.value;hitung()"><option value="">Pilih pelanggan</option>${[...new Set([...PLG.map(x => x.nama), c.nama].filter(Boolean))].map(n => `<option ${n === c.nama ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
   ${c.item.map((t,j) => { const p = `F.cust[${i}].item[${j}]`; return `<div class="g">
     <label>Produk<select onchange="${p}.produk_id=+this.value;delete ${p}.harga;hitung()">${opsi(produk.filter(x => (x.aktif && cocok(x)) || x.id === t.produk_id), t.produk_id)}</select></label>
-    <label>Diambil${num(p+'.diambil', t.diambil)}</label><label>Terjual${num(p+'.terjual', t.terjual)}</label><label>Retur${num(p+'.retur', t.retur)}</label>
-    <label>Sisa<b id="s${i}_${j}" style="display:block;padding:8px"></b></label><button onclick="F.cust[${i}].item.splice(${j},1);gambar()">Hapus</button></div>`; }).join('')}
+    <label>Piutang lama<b id="m${i}_${j}" style="display:block;padding:8px"></b></label><label>Bawa${num(p+'.diambil', t.diambil)}</label><label>Terjual${num(p+'.terjual', t.terjual)}</label><label>Retur${num(p+'.retur', t.retur)}</label>
+    <label>Piutang baru<b id="s${i}_${j}" style="display:block;padding:8px"></b></label><button onclick="F.cust[${i}].item.splice(${j},1);gambar()">Hapus</button></div>`; }).join('')}
   <button onclick="F.cust[${i}].item.push(item());gambar()">+ Tambah produk</button> <button onclick="F.cust.splice(${i},1);gambar()">Hapus pelanggan</button></section>`).join('') +
   `<p><button onclick="F.cust.push({nama:'',item:[item()]});gambar()">+ Tambah pelanggan</button></p>
   <section><h2>Uang riil diterima</h2>${num('F.uang', F.uang)}<label>Catatan (wajib jika ada selisih)<input value="${esc(F.catatan)}" oninput="F.catatan=this.value"></label></section>
@@ -168,7 +170,8 @@ function gambar() {
 function hitung() {
   let jual = 0;
   F.cust.forEach((c,i) => c.item.forEach((t,j) => {
-    const sisa = t.diambil - t.terjual - t.retur, el = $(`#s${i}_${j}`);
+    const lama = F.lama?.[c.nama + '|' + t.produk_id] || 0; $(`#m${i}_${j}`).textContent = lama;
+    const sisa = lama + t.diambil - t.terjual - t.retur, el = $(`#s${i}_${j}`);
     el.textContent = sisa; el.className = sisa < 0 ? 'w' : '';
     jual += t.terjual * (t.harga ?? produk.find(p => p.id === t.produk_id)?.harga ?? 0);
   }));
@@ -237,8 +240,8 @@ async function buka(i, diam) {
   const r = rows[i]; dibuka = r.id;
   const [d, b, h] = await Promise.all(['rincian','pengeluaran','riwayat'].map(t => q(db.from(t).select('*').eq('laporan_id', r.id).order('id'))));
   const periksaBisa = me.peran === 'monev' && r.status === 'submitted';
-  $('#detail').innerHTML = `<section><button style="float:right" onclick="tutup()">Tutup</button><h2>${esc(r.sales)}, ${r.tanggal}</h2><div class="x"><table><tr><th>Pelanggan<th>Produk<th>Ambil<th>Jual<th>Retur<th>Sisa<th>Nilai</tr>
-  ${d.map(x => `<tr><td>${esc(x.pelanggan)}<td>${esc(produk.find(p => p.id === x.produk_id)?.nama)}<td>${x.diambil}<td>${x.terjual}<td>${x.retur}<td>${x.sisa}<td>${rp(x.nilai)}`).join('')}</table></div>
+  $('#detail').innerHTML = `<section><button style="float:right" onclick="tutup()">Tutup</button><h2>${esc(r.sales)}, ${r.tanggal}</h2><div class="x"><table><tr><th>Pelanggan<th>Produk<th>Bawa<th>Terjual<th>Retur<th>Tagihan</tr>
+  ${d.map(x => `<tr><td>${esc(x.pelanggan)}<td>${esc(produk.find(p => p.id === x.produk_id)?.nama)}<td>${x.diambil}<td>${x.terjual}<td>${x.retur}<td>${rp(x.nilai)}`).join('')}</table></div>
   <p>Selisih ${rp(r.penjualan - r.uang)}. Catatan: ${esc(r.catatan) || '-'}<br>Setoran sementara ${rp(r.setoran_sementara)}, final ${rp(r.setoran_final)}</p>
   ${b.map(x => `<p>${esc(kat.find(k => k.id === x.kategori_id)?.nama)} ${rp(x.nominal)} (${x.status}) ${esc(x.ket)} ${esc(x.alasan)}
   ${periksaBisa ? `<button onclick="putus(${x.id},true,${i})">Setujui</button> <button onclick="putus(${x.id},false,${i})">Tolak</button>` : ''}</p>`).join('')}
@@ -329,8 +332,7 @@ async function dasbor() {
   <section><h2>Penjualan 7 hari</h2>${grafik(tgl.map(t => [t.slice(5), jumlah(r => r.tanggal === t)]))}
   ${me.peran !== 'sales' ? '<h2>Per Titik Usaha</h2>' + grafik([...new Set(minggu.map(r => r.titik))].map(t => [t, jumlah(r => r.titik === t)])) : ''}</section>
   `;
-  if (!$('#utang').contains(document.activeElement)) $('#utang').innerHTML = `<section><h2>Piutang pelanggan</h2>${Object.entries(saldo).filter(x => x[1]).map(([n,v]) => `<div>${esc(n)}: <b>${rp(v)}</b></div>`).join('') || '<p>Tidak ada piutang.</p>'}
-  ${me.peran === 'sales' ? `<div class="g"><label>Pelanggan<input id="pp" list="pel"></label><label>Nominal<input id="pj" type="number" min="1"></label><button onclick="piutang(1)">Catat piutang</button><button onclick="piutang(-1)">Catat pembayaran</button></div><small>Uang pembayaran piutang tetap dimasukkan ke uang diterima pada laporan.</small>` : ''}</section>`;
+  if (!$('#utang').contains(document.activeElement)) await tabPiutang();
 }
 async function isiProfil(username) {
   const t = me.tu_id && me.peran === 'sales' ? (await q(db.from('tu').select('nama').eq('id', me.tu_id)))[0]?.nama : '';
@@ -363,6 +365,8 @@ async function segarkanForm() {
   await saran();
   if (!F) return;
   PLG = await q(db.from('pelanggan').select('*').eq('tu_id', F.tu).order('nama'));
+  const sa = await q(db.rpc('saldo_sekarang', {p_tu:F.tu, p_tanggal:F.tanggal}));
+  F.lama = Object.fromEntries((sa || []).map(x => [x.pelanggan + '|' + x.produk_id, Number(x.jumlah)]));
   gambar();
 }
 let titikSaya = [];
@@ -380,6 +384,21 @@ async function simpanProduk(id, nama, harga, aktif) {
 }
 function ubahHarga(id) { const p = produk.find(x => x.id === id), h = prompt('Harga baru (angka saja)', p.harga); if (h) simpanProduk(id, p.nama, +h, p.aktif); }
 function saklarTitik(id) { const p = produk.find(x => x.id === id); simpanProduk(id, p.nama, p.harga, !p.aktif); }
+async function tabPiutang() {
+  const [T, P, G, C] = await Promise.all([q(db.from('tu').select('*').order('nama')), q(db.from('produk').select('*').order('nama')),
+    me.peran === 'monev' ? q(db.from('tugas_monev').select('*').eq('monev_id', me.id)) : [], q(db.from('pelanggan').select('*').order('nama'))]);
+  const titik = T.filter(t => me.peran === 'admin' || (me.peran === 'sales' ? t.id === me.tu_id : G.some(x => x.tu_id === t.id)));
+  const tu = +$('#st')?.value || titik[0]?.id;
+  const S = tu ? await q(db.rpc('saldo_sekarang', {p_tu:tu, p_tanggal:'2999-01-01'})) : [];
+  const np = id => esc(P.find(p => p.id === id)?.nama), opsi = x => x.map(o => `<option value="${o.id}">${esc(o.nama)}</option>`).join('');
+  $('#utang').innerHTML = `<section><h2>Piutang per toko (jumlah barang)</h2><label>Titik Usaha<select id="st" onchange="this.blur();tabPiutang()">${titik.map(t => `<option value="${t.id}" ${t.id === tu ? 'selected' : ''}>${esc(t.nama)}</option>`).join('')}</select></label>
+  ${me.peran === 'monev' ? `<div class="g"><label>Toko<select id="sk">${C.filter(c => c.tu_id === tu).map(c => `<option>${esc(c.nama)}</option>`).join('')}</select></label><label>Produk<select id="sp">${opsi(P.filter(p => p.aktif && (!p.tu_id || p.tu_id === tu)))}</select></label><label>Saldo awal<input id="sj" type="number" min="0"></label><button onclick="simpanSaldo()">Simpan saldo awal</button></div>` : ''}
+  <table><tr><th>Toko<th>Produk<th>Piutang</tr>${(S || []).filter(x => Number(x.jumlah)).map(x => `<tr><td>${esc(x.pelanggan)}<td>${np(x.produk_id)}<td>${x.jumlah}`).join('') || '<tr><td colspan="3">Tidak ada piutang'}</table></section>`;
+}
+async function simpanSaldo() {
+  await q(db.rpc('set_saldo_awal', {p_tu:+$('#st').value, p_toko:$('#sk').value, p_produk:+$('#sp').value, p_jumlah:Math.max(0, Math.floor(+$('#sj').value))}));
+  document.activeElement.blur(); await tabPiutang(); await segarkanForm(); alert('Saldo awal tersimpan');
+}
 function saringKata(k) { const i = $('#list input[placeholder]'); i.value = k; cari(k); $('#list').scrollIntoView(); }
 async function piutang(arah) {
   const n = $('#pp').value.trim(), j = Math.abs(Math.floor(+$('#pj').value));
@@ -425,7 +444,7 @@ async function saran() {
 }
 new MutationObserver(() => document.querySelectorAll('#form .g label').forEach(l => {
   const x = l.querySelector('input[type=number]');
-  if (!x || l.querySelector('.pm') || !/^(Diambil|Terjual|Retur)/.test(l.textContent)) return;
+  if (!x || l.querySelector('.pm') || !/^(Bawa|Terjual|Retur)/.test(l.textContent)) return;
   const d = document.createElement('span'); d.className = 'pm';
   for (const [t,n] of [['−',-1],['+',1]]) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = t;
